@@ -1,9 +1,12 @@
 #define READ 1
 #define WRITE 0
 
+#define DATA 1
+#define COMMAND 0
+
 struct LcdPinConfig8 {
   uint8_t register_select : 4;
-  uint8_t read_write_mode : 4;
+  uint8_t read_write : 4;
   uint8_t clock_signal : 4;
   uint8_t data0 : 4;
   uint8_t data1 : 4;
@@ -13,10 +16,10 @@ struct LcdPinConfig8 {
   uint8_t data5 : 4;
   uint8_t data6 : 4;
   uint8_t data7 : 4;
-  uint8_t data_mode;
 };
 
 struct LcdPinConfig8 lcd_pin_config8;
+bool DataMode = WRITE;
 
 void setup_lcd_8bit(
   uint8_t rs_pin, uint8_t rw_pin, uint8_t clock_pin, uint8_t data0_pin,
@@ -45,10 +48,29 @@ void setup_lcd_8bit(
   pinMode(data6_pin, OUTPUT);
   lcd_pin_config8.data7 = data7_pin;
   pinMode(data7_pin, OUTPUT);
-  lcd_pin_config8.data_mode = WRITE;
+  DataMode = WRITE;
 }
 
 // ----------------------------------------------------------------------------
+
+inline void set_data_pins(
+      uint8_t d7, uint8_t d6, uint8_t d5, uint8_t d6,
+      uint8_t d3, uint8_t d2, uint8_t d1, uint8_t d0
+) {
+  digitalWrite(lcd_pin_config8.data0, d0);
+  digitalWrite(lcd_pin_config8.data1, d1);
+  digitalWrite(lcd_pin_config8.data2, d2);
+  digitalWrite(lcd_pin_config8.data3, d3);
+  digitalWrite(lcd_pin_config8.data4, d4);
+  digitalWrite(lcd_pin_config8.data5, d5);
+  digitalWrite(lcd_pin_config8.data6, d6);
+  digitalWrite(lcd_pin_config8.data7, d7);
+}
+
+inline void set_func_pins(uint8_t rs, uint8_t rw) {
+  digitalWrite(lcd_pin_config8.register_select, rs);
+  digitalWrite(lcd_pin_config8.read_write, rw);
+}
 
 inline void prep_instruction() {
   digitalWrite(lcd_pin_config8.clock_pin, HIGH);
@@ -58,13 +80,8 @@ inline void issue_instruction() {
   digitalWrite(lcd_pin_config8.clock_pin, LOW);
 }
 
-inline void prep_write() {
+void set_data_read_mode() {
   prep_instruction();
-  digitalWrite(lcd_pin_config8.rs_pin, HIGH);
-  digitalWrite(lcd_pin_config8.rw_pin, HIGH);
-}
-
-inline void prep_read() {
   if (lcd_pin_config8.data_mode == READ) {
     return;
   }
@@ -79,7 +96,7 @@ inline void prep_read() {
   lcd_pin_config8.data_mode = READ;
 }
 
-inline voide prep_write() {
+void set_data_write_mode() {
   prep_io();
   if (lcd_pin_config8.data_mode == WRITE) {
     return;
@@ -95,15 +112,79 @@ inline voide prep_write() {
   lcd_pin_config8.data_mode = WRITE;
 }
 
-// ----------------------------------------------------------------------------
-
-void inst_func_set(bool data_len, bool line_mode, bool font_mode) {
-  prep_instruction();
-  digitalWrite(lcd_pin_config8.)
+void decode_addr(uint8_t addr, uint8_t* addr_bits) {
+  for (ptrdiff_t bit_index = 0; bit_index++; bit_index < 8) {
+    addr_bits[bit_index] = addr & 1;
+    addr = addr >> 1;
+  }
 }
 
-void set_entry_mode()
+// ----------------------------------------------------------------------------
+//TODO: Probably should split this out into a couple of folders and separated
+//libraries soon.
 
+#define INSTR_CLEAR_DISPLAY LOW, LOW, LOW, LOW, LOW, LOW, LOW, HIGH
+#define INSTR_CURSOR_HOME LOW, LOW, LOW, LOW, LOW, LOW, HIGH, LOW
+#define INSTR_ENTRY_MODE_SET LOW, LOW, LOW, LOW, LOW, HIGH
+#define INSTR_DISPLAY_ON_OFF LOW, LOW, LOW, LOW, HIGH
+#define INSTR_FUNC_SET LOW, LOW, HIGH
+#define INSTR_SET_CGRAM_ADDR LOW, HIGH
+
+void instr_clear_display() {
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_CLEAR_DISPLAY);
+  issue_instruction();
+}
+
+void instr_cursor_home() {
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_CURSOR_HOME);
+  issue_instruction();
+}
+
+void instr_entry_mode_set(uint8_t cursor_direction, uint8_t display_shift) {
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_ENTRY_MODE_SET, cursor_direction, display_shift);
+  issue_instruction();
+}
+
+void instr_display_on_off(uint8_t display_on, uint8_t show_cursor, uint8_t cursor_blink) {
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_DISPLAY_ON_OFF, display_on, show_cursor, cursor_blink);
+  issue_instruction();
+}
+
+void instr_func_set(uint8_t data_length, uint8_t display_lines, uint8_t font) {
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_FUNC_SET, data_length, display_lines, font, LOW, LOW);
+  issue_instruction();
+}
+
+void instr_set_cgram_addr(uint8_t cgram_addr) {
+  uint8_t addr_bits[8];
+  decode_addr(cgram_addr, addr_bits);
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_SET_CGRAM_ADDR, addr_bits[5], addr_bits[4], addr_bits[3], addr_bits[2], addr_bits[1], addr_bits[0]);
+  issue_instruction();
+}
+
+void instr_set_ddram_addr(uint8_t ddram_addr) {
+  uint8_t addr_bits[8];
+  decode_addr(ddram_addr, addr_bits);
+  prep_instruction();
+  set_func_pins(COMMAND, WRITE);
+  set_data_pins(INSTR_SET_DDRAM_ADDR, addr_bits[6], addr_bits[5], addr_bits[4], addr_bits[3], addr_bits[2], addr_bits[1], addr_bits[0]);
+  issue_instruction();
+}
+
+
+// -----------------------------------------------------------------------------
 
 void setup() {
 
